@@ -258,10 +258,12 @@
     const clip = (d) => (d === 0 ? 0 : Math.max(d, minLunch));
     if (day.lunch && day.lunch.duration != null) {
       lunch = Math.max(day.lunch.duration, minLunch);
-      lunchState = { label: 'prise', taken: day.lunch.duration };
+      const g = gaps[lunchGapIdx];
+      const span = day.lunch.start != null && day.lunch.end != null ? [day.lunch.start, day.lunch.end] : g ? [g.start, g.end] : null;
+      lunchState = { label: 'prise', taken: day.lunch.duration, span };
     } else if (lunchGapIdx >= 0) {
       lunch = Math.max(gaps[lunchGapIdx].d, minLunch);
-      lunchState = { label: 'prise', taken: gaps[lunchGapIdx].d };
+      lunchState = { label: 'prise', taken: gaps[lunchGapIdx].d, span: [gaps[lunchGapIdx].start, gaps[lunchGapIdx].end] };
     } else if (!halfLeave && last && last.end != null && now > last.end && last.end >= 600) {
       // Sortie badgée en fin de matinée, pas encore de retour : pause en cours
       const sofar = now - last.end;
@@ -311,6 +313,13 @@
     result.plageWait = result.departure - result.target;
     result.progress = Math.min(1, Math.max(0, (now - first) / (result.departure - first)));
     result.overMax = theoretical + supp > s.maxDaily;
+    // Pause du midi sur la barre : seulement une fois terminée
+    const sp = lunchState.label === 'prise' ? lunchState.span : null;
+    if (sp && sp[1] > sp[0] && sp[1] <= now) {
+      const span = result.departure - first;
+      const pos = (t) => Math.min(1, Math.max(0, (t - first) / span));
+      result.lunchBar = { left: pos(sp[0]), width: pos(sp[1]) - pos(sp[0]), start: sp[0], end: sp[1] };
+    }
     return result;
   }
 
@@ -378,8 +387,9 @@
       .hero .split { display: flex; justify-content: center; gap: 24px; margin-top: 4px; }
       .hero .mid { font-size: 18px; font-weight: 600; color: #1e3a8a; font-variant-numeric: tabular-nums; }
       .hero .muted, .muted { color: #6b7280; font-size: 12px; }
-      .bar { height: 6px; background: #e5e7eb; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+      .bar { position: relative; height: 6px; background: #e5e7eb; border-radius: 3px; margin-top: 8px; overflow: hidden; }
       .bar > div { height: 100%; background: #16a34a; }
+      .bar > .lunch { position: absolute; top: 0; background: repeating-linear-gradient(45deg, #f59e0b 0 3px, #fcd34d 3px 6px); }
       .done .big { color: #16a34a; }
       .warn { color: #b45309; font-size: 12px; margin-top: 6px; }
       .err { color: #b91c1c; padding: 10px 12px; font-size: 12px; }
@@ -484,7 +494,7 @@
         ${gapTxt ? `<div class="muted">dont ${gapTxt}</div>` : ''}`}
         ${r.supp ? `<div class="muted">sans supp : ${T.fmtClock(r.baseDeparture)}</div>` : ''}
         ${r.plage ? `<div class="muted">Heures faites à ${T.fmtClock(r.target)} · plage fixe jusqu'à ${T.fmtClock(r.plage[1])}</div>` : ''}
-        <div class="bar"><div style="width:${(r.progress * 100).toFixed(1)}%"></div></div>
+        <div class="bar"><div style="width:${(r.progress * 100).toFixed(1)}%"></div>${r.lunchBar ? `<div class="lunch" title="Pause du midi ${T.fmtClock(r.lunchBar.start)}–${T.fmtClock(r.lunchBar.end)}" style="left:${(r.lunchBar.left * 100).toFixed(1)}%;width:${(r.lunchBar.width * 100).toFixed(1)}%"></div>` : ''}</div>
         ${r.lateFor ? `<div class="warn">⚠ Arrivée après le début de la plage fixe ${fmtPlage(r.lateFor)}.</div>` : ''}
         ${r.overMax ? `<div class="warn">⚠ Plus de ${T.fmtDuration(s.maxDaily)} de travail prévues aujourd'hui.</div>` : ''}
       </div>`;

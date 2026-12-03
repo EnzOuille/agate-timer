@@ -313,6 +313,13 @@
     result.plageWait = result.departure - result.target;
     result.progress = Math.min(1, Math.max(0, (now - first) / (result.departure - first)));
     result.overMax = theoretical + supp > s.maxDaily;
+    // Différentiel du jour = temps travaillé − dû. Fin retenue : maintenant si on est toujours badgé
+    // au-delà du départ prévu (supp en cours), la sortie réelle si elle est après, sinon le départ prévu.
+    result.ongoing = !!last && last.end == null;
+    const end = result.ongoing ? Math.max(now, result.departure)
+      : last && last.end != null && last.end > result.departure ? last.end : result.departure;
+    result.todayDiff = end - result.target + supp;
+    result.extraNow = Math.max(0, end - result.departure);
     // Pause du midi sur la barre : seulement une fois terminée
     const sp = lunchState.label === 'prise' ? lunchState.span : null;
     if (sp && sp[1] > sp[0] && sp[1] <= now) {
@@ -329,7 +336,7 @@
     const mo = state.month;
     // Journée en cours : si un départ est calculé, on suppose un départ à l'heure prévue (différentiel = supp)
     const c = M.compute({
-      days: mo.days, period: mo.period, todayKey: today(), todayProjection: r.departure != null ? r.supp : null,
+      days: mo.days, period: mo.period, todayKey: today(), todayProjection: r.departure != null ? r.todayDiff : null,
     });
     const prevMo = M.shiftMonth(mo, -1);
     const prev = state.history[M.ym(prevMo.y, prevMo.m)];
@@ -351,7 +358,11 @@
       const hp = state.history[M.ym(pm.y, pm.m)];
       history.push({ name: M.monthName(hm), diff: h?.diff ?? null, recup: h?.recup ?? null, twice: h?.diff < 0 && hp?.diff < 0 });
     }
-    return { ...c, name, period: mo.period, alert, history };
+    const todayNote = r.departure == null ? 'd’après la feuille de temps'
+      : r.ongoing && r.extraNow > 0 ? `supp en cours comprises (${fmtSigned(r.todayDiff)} aujourd'hui, toujours badgé)`
+        : r.extraNow > 0 ? `sortie réelle à ${T.fmtClock(r.departure + r.extraNow)}`
+          : 'en partant à l’heure prévue ce soir';
+    return { ...c, name, period: mo.period, alert, history, todayNote };
   }
 
   function fmtSigned(v) {
@@ -486,7 +497,8 @@
       hero = `<div class="hero ${late ? 'done' : ''}">
         <div class="muted">Heure de départ</div>
         <div class="big">${T.fmtClock(r.departure)}</div>
-        ${late ? `<div class="muted">Objectif atteint depuis ${T.fmtDuration(-r.remaining)}</div>` : `
+        ${late ? `<div class="muted">Objectif atteint depuis ${T.fmtDuration(-r.remaining)}</div>
+        ${r.ongoing ? `<div class="muted">Supp en cours : <b>${fmtSigned(r.todayDiff)}</b> sur la journée</div>` : ''}` : `
         <div class="split">
           <div><div class="muted">Temps total restant</div><div class="mid">${T.fmtDuration(r.remaining)}</div></div>
           <div><div class="muted">Travail restant</div><div class="mid">${T.fmtDuration(r.workRemaining)}</div></div>
@@ -618,7 +630,7 @@
       ${mv.alert ? `<div class="alert ${mv.alert.level}">${mv.alert.level === 'info' ? 'ℹ' : '⚠'} ${escapeHtml(mv.alert.text)}</div>` : ''}
       <div class="rows">
         <div class="row"><label>Avec aujourd'hui</label><span class="v ${cls(mv.withToday)}">${fmtSigned(mv.withToday)}</span></div>
-        <div class="muted">en partant à l'heure prévue ce soir</div>
+        <div class="muted">${mv.todayNote}</div>
         <div class="section">Sur tout le mois</div>
         <div class="row"><label>${covered ? 'Avance sur le mois' : 'Reste à faire'}</label>
           <span class="v ${covered ? 'pos' : ''}">${T.fmtDuration(Math.abs(mv.remaining))}</span></div>

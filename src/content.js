@@ -29,6 +29,7 @@
     settings: { ...DEFAULT_SETTINGS },
     days: {},
     collapsed: false,
+    mini: false, // réduit à une simple flèche dans le coin
     day: null,
     modalTimes: [],
     error: null,
@@ -47,19 +48,20 @@
   // ---------- Stockage ----------
 
   async function load() {
-    const s = await chrome.storage.local.get(['settings', 'days', 'collapsed', 'tab', 'history']);
+    const s = await chrome.storage.local.get(['settings', 'days', 'collapsed', 'mini', 'tab', 'history']);
     state.tab = s.tab === 'month' ? 'month' : 'day';
     state.history = s.history || {};
     state.settings = { ...DEFAULT_SETTINGS, ...(s.settings || {}) };
     state.days = s.days || {};
     state.collapsed = !!s.collapsed;
+    state.mini = !!s.mini;
     const limit = T.todayKey(new Date(Date.now() - KEEP_DAYS * 864e5));
     for (const k of Object.keys(state.days)) if (k < limit) delete state.days[k];
   }
 
   function save() {
     return chrome.storage.local.set({
-      settings: state.settings, days: state.days, collapsed: state.collapsed, tab: state.tab, history: state.history,
+      settings: state.settings, days: state.days, collapsed: state.collapsed, mini: state.mini, tab: state.tab, history: state.history,
     });
   }
 
@@ -362,6 +364,12 @@
       .wrap { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; }
       .pill { display: flex; align-items: center; gap: 8px; background: #1e3a8a; color: #fff; border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); font: inherit; font-weight: 600; }
       .pill .sub { font-weight: 400; opacity: .85; }
+      .compact { display: flex; align-items: center; gap: 4px; }
+      .tomini { background: #1e3a8a; color: #fff; border: 0; border-radius: 999px; width: 26px; height: 26px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.25); font: inherit; line-height: 1; padding: 0; }
+      .wrap.mini { right: 2px; bottom: 2px; }
+      .mini-btn { display: block; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: rgba(30,58,138,.55); color: #fff; font: 12px/18px system-ui, sans-serif; cursor: pointer; opacity: .6; }
+      .mini-btn:hover { opacity: 1; background: #1e3a8a; }
+      .mini-btn.danger { background: #b91c1c; opacity: .9; }
       .panel { width: 300px; background: #fff; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.25); overflow: hidden; }
       .head { display: flex; justify-content: space-between; align-items: center; background: #1e3a8a; color: #fff; padding: 8px 12px; font-weight: 600; }
       .head button { background: none; border: 0; color: #fff; cursor: pointer; font-size: 16px; line-height: 1; }
@@ -421,6 +429,17 @@
     if (editing()) return;
     const r = compute();
     wrap.textContent = '';
+    wrap.classList.toggle('mini', state.mini);
+
+    if (state.mini) {
+      // Mode minimal : une flèche discrète dans le coin, pour ne pas masquer les notifications du site
+      const tip = r.departure != null && !r.covered && !r.offDay ? `Agate Timer · départ ${T.fmtClock(r.departure)}` : 'Agate Timer';
+      const danger = monthView(r)?.alert?.level === 'danger';
+      const btn = el(`<button class="mini-btn${danger ? ' danger' : ''}" title="${tip}${danger ? ' · ⚠ alerte mois' : ''}">↖</button>`);
+      btn.firstElementChild.addEventListener('click', () => { state.mini = false; save(); render(); });
+      wrap.appendChild(btn);
+      return;
+    }
 
     if (state.collapsed) {
       let txt = 'Agate Timer';
@@ -432,8 +451,10 @@
         sub = r.remaining > 0 ? `dans ${T.fmtDuration(r.remaining)}` : 'c’est l’heure !';
       } else if (!state.loading) sub = 'pas de badgeage';
       if (monthView(r)?.alert?.level === 'danger') txt = `⚠ ${txt}`;
-      const pill = el(`<button class="pill" title="Agate Timer"><span>${txt}</span><span class="sub">${sub}</span></button>`);
-      pill.firstElementChild.addEventListener('click', () => { state.collapsed = false; save(); render(); });
+      const pill = el(`<div class="compact"><button class="pill" title="Agate Timer"><span>${txt}</span><span class="sub">${sub}</span></button>
+        <button class="tomini" title="Réduire au minimum">↘</button></div>`);
+      pill.querySelector('.pill').addEventListener('click', () => { state.collapsed = false; save(); render(); });
+      pill.querySelector('.tomini').addEventListener('click', () => { state.mini = true; save(); render(); });
       wrap.appendChild(pill);
       return;
     }
@@ -482,7 +503,7 @@
       <div class="panel">
         <div class="head">
           <span class="tabs"><button data-tab="day" class="${state.tab === 'day' ? 'on' : ''}">Jour</button><button data-tab="month" class="${state.tab === 'month' ? 'on' : ''}">Mois${mv?.alert?.level === 'danger' ? ' ⚠' : ''}</button></span>
-          <span><button data-a="refresh" title="Actualiser">⟳</button> <button data-a="collapse" title="Réduire">–</button></span>
+          <span><button data-a="refresh" title="Actualiser">⟳</button> <button data-a="collapse" title="Réduire">–</button> <button data-a="mini" title="Réduire au minimum">↘</button></span>
         </div>
         ${state.error ? `<div class="err">${escapeHtml(state.error)}</div>` : ''}
         ${state.tab === 'month' ? monthHtml(mv) : `
@@ -525,6 +546,7 @@
       </div>`);
 
     frag.querySelector('[data-a=collapse]').addEventListener('click', () => { state.collapsed = true; save(); render(); });
+    frag.querySelector('[data-a=mini]').addEventListener('click', () => { state.collapsed = true; state.mini = true; save(); render(); });
     frag.querySelector('[data-a=refresh]').addEventListener('click', () => { state.loading = true; render(); refresh(true); });
     frag.querySelectorAll('[data-tab]').forEach((b) =>
       b.addEventListener('click', () => { state.tab = b.dataset.tab; save(); render(); })

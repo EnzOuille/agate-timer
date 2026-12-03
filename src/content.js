@@ -302,6 +302,11 @@
     result.plage = dep.plage;
     result.baseDeparture = applyPlages(result.target - supp).t;
     result.remaining = result.departure - now;
+    // Temps non travaillé encore à venir : pause du midi (prévue ou en cours) + attente de fin de plage fixe
+    result.lunchAhead = lunchState.label === 'prévue' ? lunch
+      : lunchState.label === 'en cours' ? Math.max(0, lunch - lunchState.taken) : 0;
+    result.workRemaining = Math.max(0, result.target - now - result.lunchAhead);
+    result.plageWait = result.departure - result.target;
     result.progress = Math.min(1, Math.max(0, (now - first) / (result.departure - first)));
     result.overMax = theoretical + supp > s.maxDaily;
     return result;
@@ -362,6 +367,8 @@
       .head button { background: none; border: 0; color: #fff; cursor: pointer; font-size: 16px; line-height: 1; }
       .hero { padding: 12px; text-align: center; border-bottom: 1px solid #e5e7eb; }
       .hero .big { font-size: 32px; font-weight: 700; color: #1e3a8a; font-variant-numeric: tabular-nums; }
+      .hero .split { display: flex; justify-content: center; gap: 24px; margin-top: 4px; }
+      .hero .mid { font-size: 18px; font-weight: 600; color: #1e3a8a; font-variant-numeric: tabular-nums; }
       .hero .muted, .muted { color: #6b7280; font-size: 12px; }
       .bar { height: 6px; background: #e5e7eb; border-radius: 3px; margin-top: 8px; overflow: hidden; }
       .bar > div { height: 100%; background: #16a34a; }
@@ -440,11 +447,21 @@
     else if (r.departure == null) hero = `<div class="hero"><div class="muted">Aucun badgeage trouvé aujourd'hui.<br>Saisis ton heure d'arrivée ci-dessous.</div></div>`;
     else {
       const late = r.remaining <= 0;
+      // Ce qui sépare le temps total du travail restant
+      const gapTxt = [
+        r.lunchAhead > 0 ? `${T.fmtDuration(r.lunchAhead)} de pause` : '',
+        r.plageWait > 0 ? `${T.fmtDuration(r.plageWait)} d'attente plage fixe` : '',
+      ].filter(Boolean).join(' + ');
       hero = `<div class="hero ${late ? 'done' : ''}">
         <div class="muted">Heure de départ</div>
         <div class="big">${T.fmtClock(r.departure)}</div>
-        <div class="muted">${late ? `Objectif atteint depuis ${T.fmtDuration(-r.remaining)}` : `Encore ${T.fmtDuration(r.remaining)}`}
-          ${r.supp ? ` · sans supp : ${T.fmtClock(r.baseDeparture)}` : ''}</div>
+        ${late ? `<div class="muted">Objectif atteint depuis ${T.fmtDuration(-r.remaining)}</div>` : `
+        <div class="split">
+          <div><div class="muted">Temps total restant</div><div class="mid">${T.fmtDuration(r.remaining)}</div></div>
+          <div><div class="muted">Travail restant</div><div class="mid">${T.fmtDuration(r.workRemaining)}</div></div>
+        </div>
+        ${gapTxt ? `<div class="muted">dont ${gapTxt}</div>` : ''}`}
+        ${r.supp ? `<div class="muted">sans supp : ${T.fmtClock(r.baseDeparture)}</div>` : ''}
         ${r.plage ? `<div class="muted">Heures faites à ${T.fmtClock(r.target)} · plage fixe jusqu'à ${T.fmtClock(r.plage[1])}</div>` : ''}
         <div class="bar"><div style="width:${(r.progress * 100).toFixed(1)}%"></div></div>
         ${r.lateFor ? `<div class="warn">⚠ Arrivée après le début de la plage fixe ${fmtPlage(r.lateFor)}.</div>` : ''}
@@ -577,6 +594,10 @@
         ${mv.missing.length ? `<div class="warn">⚠ ${mv.missing.length} jour(s) introuvable(s) dans les feuilles.</div>` : ''}
         <div class="section">Compteur</div>
         <div class="row"><label>Solde récupération horaire</label><span class="v">${state.recup != null ? T.fmtDuration(state.recup) : '—'}</span></div>
+        ${state.recup != null ? `
+        <div class="row"><label><b>Total (solde + différentiel à date)</b></label><span class="v ${cls(state.recup + mv.pastDiff)}">${fmtSigned(state.recup + mv.pastDiff)}</span></div>
+        <div class="muted">${T.fmtDuration(state.recup)} de solde ${mv.pastDiff < 0 ? '−' : '+'} ${T.fmtDuration(Math.abs(mv.pastDiff))} ${mv.pastDiff < 0 ? 'de retard' : 'de supp'} ce mois</div>
+        <div class="row"><label>Total avec aujourd'hui</label><span class="v ${cls(state.recup + mv.withToday)}">${fmtSigned(state.recup + mv.withToday)}</span></div>` : ''}
         ${state.recupError ? `<div class="warn">⚠ ${escapeHtml(state.recupError)}</div>` : ''}
       </div>
       <details open>
